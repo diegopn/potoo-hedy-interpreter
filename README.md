@@ -23,7 +23,13 @@ This Rust package is part of the Potoo IDE ecosystem and is separate from the de
 
 Hedy is a textual, gradual, multilingual programming language. This crate implements the English syntax profile described by the current Hedy teacher manual and English level grammars. It does not include official translations of command words for other locales.
 
-## Language coverage
+## Original language references
+
+- [Official Hedy teacher manual](https://www.hedy.org/for-teachers/manual)
+- [Official English level grammars](https://github.com/hedyorg/hedy/tree/main/grammars-Total)
+- [Potoo Hedy manual](https://diegopn.github.io/potoo-site/manual/hedy/)
+
+## Supported language features
 
 - **Level 1:** `print`, `ask`, `answer`, `echo` with an optional prefix, turtle movement and turns, and `play`. Bare `forward` defaults to 50 steps; bare `turn` turns right.
 - **Level 2:** variables with `is`, stored answers, and `sleep`.
@@ -47,13 +53,44 @@ The command-line runner connects text input and output to standard input/output 
 
 The parser also accepts `if key is pressed` as an optional host-backed extension. It is not counted as part of the documented level-1–16 language profile.
 
-## Command line
+## Source example
 
 Save a level-16 program in `example.hedy`:
 
 ```text
 print("Hello, Hedy!")
 ```
+
+## Development
+
+Use Rust 1.93 or later for local development. Run these commands from the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo check --locked
+cargo test --locked --all-targets
+```
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this project is useful to you, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [GPL-3.0-or-later license](LICENSE)
+
+## Standalone command-line runner
 
 Choose its Hedy level when running it:
 
@@ -63,18 +100,7 @@ potoo-hedy --level 16 example.hedy
 
 Use a level from 1 through 16. The CLI reports source diagnostics before execution and stops after the default statement limit. It connects text input/output, random selection, and sleep to the host; turtle drawing, audio playback, and keyboard events require an embedding host.
 
-### Build and install from source
-
-Install Rust 1.93 or later, then build and install the CLI from this repository:
-
-```sh
-cargo build --release --locked --bin potoo-hedy
-cargo install --path . --locked --bin potoo-hedy
-```
-
-Cargo installs the command in its configured binary directory, usually `~/.cargo/bin`. Ensure that directory is on `PATH`, then run `potoo-hedy --level 16 example.hedy`.
-
-### Install a prebuilt release
+## Install a prebuilt runner
 
 After a release is published, download `SHA256SUMS` and the archive for your platform from the [GitHub Releases page](https://github.com/diegopn/potoo-hedy-interpreter/releases). The archive names are:
 
@@ -124,23 +150,24 @@ $env:Path = "$installDir;$env:Path"
 
 The Windows commands add the user-writable install directory to your user `PATH`; open a new terminal to use the command in future sessions.
 
-## References
+## Install from source
 
-- [Official Hedy teacher manual](https://www.hedy.org/for-teachers/manual)
-- [Official English level grammars](https://github.com/hedyorg/hedy/tree/main/grammars-Total)
-- [Potoo Hedy manual](https://diegopn.github.io/potoo-site/manual/hedy/)
+Install Rust 1.93 or later, then build and install the CLI from this repository:
 
-## Support
+```sh
+cargo build --release --locked --bin potoo-hedy
+cargo install --path . --locked --bin potoo-hedy
+```
 
-If this project is useful to you, you can support its continued development:
+Cargo installs the command in its configured binary directory, usually `~/.cargo/bin`. Ensure that directory is on `PATH`, then run `potoo-hedy --level 16 example.hedy`.
 
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
+## Use as a Rust library
 
-## Project policies
+Add the crate as a Git dependency in your application's `Cargo.toml`:
 
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
+```toml
+[dependencies]
+potoo-hedy-interpreter = { git = "https://github.com/diegopn/potoo-hedy-interpreter.git", branch = "main" }
+```
+
+Call `parse(source, level, vocabulary)` to create a program, then pass it to `Interpreter::new(host).run(&program)`. Select the Hedy level explicitly and use `Vocabulary::english()` for English command words. Implement `Host` to provide input and output; commands that need random selection, sleep, turtle drawing, audio, or keyboard input require the corresponding host methods.
