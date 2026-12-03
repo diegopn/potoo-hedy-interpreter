@@ -82,25 +82,6 @@ cargo check --locked
 cargo test --locked --all-targets
 ```
 
-## License
-
-This project is licensed under [GPL-3.0-or-later](LICENSE).
-
-## Support
-
-If this project is useful to you, you can support its continued development:
-
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
-
 ## Standalone command-line runner
 
 Choose its Hedy level when running it:
@@ -182,3 +163,29 @@ potoo-hedy-interpreter = { git = "https://github.com/diegopn/potoo-hedy-interpre
 ```
 
 Call `parse(source, level, vocabulary)` to create a program, then pass it to `Interpreter::new(host).run(&program)`. Select the Hedy level explicitly and use `Vocabulary::english()` for English command words. Implement `Host` to provide input and output; commands that need random selection, sleep, turtle drawing, audio, or keyboard input require the corresponding host methods.
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+## DOI and citation
+
+No Figshare DOI is assigned for this project. Use the repository's [main branch](https://github.com/diegopn/potoo-hedy-interpreter/tree/main) as the source.
+
+Suggested reference (ABNT NBR 6023:2018):
+
+> NASCIMENTO, Diego Pereira do. *Hedy Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-hedy-interpreter/tree/main. Acesso em: 3 dez. 2026.
