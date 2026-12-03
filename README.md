@@ -19,6 +19,17 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
+Practice English Hedy programs from levels 1–16 through a standalone interpreter.
+
+**Key features**
+
+- Follow each level’s documented syntax, from print and ask to functions and while loops.
+- Use variables, stored answers, lists, random selection, and list iteration.
+- Write conditionals, repeat blocks, functions, and Python-style expressions.
+- Run console input/output, sleep, and random selection in the CLI.
+- Connect turtle, audio, and keyboard operations through an embedding host.
+
+
 This Rust package is part of the Potoo IDE ecosystem and is separate from the desktop interface. Compatibility with the IDE has not been implemented or verified.
 
 Hedy is a textual, gradual, multilingual programming language. This crate implements the English syntax profile described by the current Hedy teacher manual and English level grammars. It does not include official translations of command words for other locales.
