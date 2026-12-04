@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 pub struct Execution {
     pub variables: HashMap<String, Value>,
     pub last_answer: Option<String>,
@@ -155,14 +157,14 @@ impl<H: Host> Interpreter<H> {
                     .map_err(|message| runtime_error(span, message))?;
             }
             StatementKind::PrintExpressions(expressions) => {
-                let text = expressions
-                    .iter()
-                    .map(|expression| self.evaluate(expression, program, environment, span))
-                    .collect::<Result<Vec<_>, _>>()?
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let mut text = String::new();
+                for (index, expression) in expressions.iter().enumerate() {
+                    if index > 0 {
+                        text.push(' ');
+                    }
+                    let value = self.evaluate(expression, program, environment, span)?;
+                    write!(&mut text, "{value}").expect("writing to String cannot fail");
+                }
                 self.host
                     .output(&text)
                     .map_err(|message| runtime_error(span, message))?;

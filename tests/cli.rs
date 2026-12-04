@@ -65,6 +65,16 @@ fn cli_runs_documented_example_and_matches_exact_stdout() {
 }
 
 #[test]
+fn cli_prints_multiple_expressions_without_partial_output_on_failure() {
+    let output = run_source("print(\"value\", 1, 2)\n", &["--level", "13"], None);
+    assert_output(&output, b"value 1 2\n");
+
+    let failed = run_source("print(1, missing)\n", &["--level", "13"], None);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(failed.stdout.is_empty());
+}
+
+#[test]
 fn cli_reads_standard_input_and_matches_exact_stdout() {
     let output = run_source(
         "answer is input()\nprint(answer)\n",
