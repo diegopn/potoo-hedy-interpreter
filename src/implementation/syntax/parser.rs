@@ -13,7 +13,7 @@ pub fn parse(
     for (line_index, raw_line) in source.lines().enumerate() {
         let line_number = line_index + 1;
         let without_comment = strip_comment(raw_line);
-        let line = without_comment.trim();
+        let line = trim_source_line(without_comment);
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -71,7 +71,7 @@ fn parse_advanced(
             });
         }
         let without_comment = strip_comment(raw_line);
-        let content = without_comment.trim();
+        let content = trim_source_line(without_comment);
         if content.is_empty() {
             continue;
         }
@@ -155,7 +155,25 @@ fn is_comma(character: char) -> bool {
     matches!(character, ',' | '،' | '，' | '、')
 }
 
+fn trim_source_line(source: &str) -> &str {
+    let bytes = source.as_bytes();
+    let has_ascii_whitespace_at_edge = bytes
+        .first()
+        .is_some_and(|byte| byte.is_ascii_whitespace())
+        || bytes.last().is_some_and(|byte| byte.is_ascii_whitespace());
+
+    if has_ascii_whitespace_at_edge {
+        source.trim_ascii().trim()
+    } else {
+        source.trim()
+    }
+}
+
 fn strip_comment(line: &str) -> &str {
+    if !line.contains('#') {
+        return line;
+    }
+
     let mut quote = None;
     let mut escaped = false;
     for (index, character) in line.char_indices() {
