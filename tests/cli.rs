@@ -1,9 +1,12 @@
 use std::env;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
@@ -85,6 +88,53 @@ fn cli_reads_standard_input_and_matches_exact_stdout() {
 }
 
 #[test]
+fn cli_flushes_input_prompt_before_waiting_for_stdin() {
+    let source = SourceFile::new("hedy", "answer is input(\"Name? \")\nprint(answer)\n");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_potoo-hedy"))
+        .args(["--level", "13"])
+        .arg(&source.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("CLI should start");
+    let mut stdin = child.stdin.take().expect("stdin should be piped");
+    let mut stdout = child.stdout.take().expect("stdout should be piped");
+    let (prompt_sender, prompt_receiver) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut first_read = [0; 64];
+        let count = stdout
+            .read(&mut first_read)
+            .expect("stdout should be readable");
+        prompt_sender
+            .send(first_read[..count].to_vec())
+            .expect("prompt receiver should remain available");
+        let mut remaining = Vec::new();
+        stdout
+            .read_to_end(&mut remaining)
+            .expect("remaining stdout should be readable");
+        let mut output = first_read[..count].to_vec();
+        output.extend(remaining);
+        output
+    });
+
+    let prompt = prompt_receiver.recv_timeout(Duration::from_secs(2));
+    stdin
+        .write_all(b"Ada\n")
+        .expect("test input should be writable");
+    drop(stdin);
+    let status = child.wait().expect("CLI should finish");
+    let output = reader.join().expect("stdout reader should finish");
+
+    assert!(status.success(), "CLI should accept the input");
+    assert_eq!(
+        prompt.expect("input prompt should be flushed first"),
+        b"Name? "
+    );
+    assert_eq!(output, b"Name? Ada\n");
+}
+
+#[test]
 fn cli_executes_reference_feature_and_matches_exact_stdout() {
     let output = run_source(
         "for i in range(0, 3):\n  print(i)\n",
@@ -107,4 +157,28 @@ fn cli_rejects_malformed_source_with_useful_diagnostic() {
         stderr.to_lowercase().contains("level"),
         "missing useful diagnostic: {stderr}"
     );
+}
+
+#[test]
+fn cli_flushes_large_buffered_output_on_completion() {
+    let output = run_source(
+        "for i in range(0, 10000):\n  print(i)\n",
+        &["--level", "15"],
+        None,
+    );
+    let expected = (0..10_000)
+        .map(|value| format!("{value}\n"))
+        .collect::<String>();
+    assert_output(&output, expected.as_bytes());
+}
+
+#[test]
+fn cli_flushes_output_before_reporting_runtime_errors() {
+    let output = run_source(
+        "print(\"before error\")\nresult = 1 / 0\n",
+        &["--level", "15"],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"before error\n");
 }

@@ -1,0 +1,376 @@
+use super::*;
+
+impl<H: Host> Interpreter<H> {
+    pub(super) fn execute_block(
+        &mut self,
+        statements: &[Statement],
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
+        for statement in statements {
+            if let StatementKind::Define {
+                name,
+                parameters,
+                body,
+            } = &statement.kind
+            {
+                if environment.functions.contains_key(name) {
+                    return Err(runtime_error(
+                        statement.span,
+                        format!("function `{name}` is defined more than once"),
+                    ));
+                }
+                environment.functions.insert(
+                    name.clone(),
+                    Arc::new(Function {
+                        parameters: parameters.clone(),
+                        body: body.clone(),
+                    }),
+                );
+                continue;
+            }
+            if environment.executed_statements >= self.statement_limit {
+                return Err(runtime_error(
+                    statement.span,
+                    format!(
+                        "execution stopped after {} statements",
+                        self.statement_limit
+                    ),
+                ));
+            }
+            environment.executed_statements += 1;
+            match self.execute_statement(statement, program, environment)? {
+                Flow::Continue => {}
+                returned @ Flow::Return(_) => return Ok(returned),
+            }
+        }
+        Ok(Flow::Continue)
+    }
+
+    pub(super) fn execute_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
+            StatementKind::Print(parts) => {
+                let text = self.render_parts(parts, program, environment, span)?;
+                self.host
+                    .output(&text)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::PrintExpressions(expressions) => {
+                let mut text = String::new();
+                for (index, expression) in expressions.iter().enumerate() {
+                    if index > 0 {
+                        text.push(' ');
+                    }
+                    let value = self.evaluate(expression, program, environment, span)?;
+                    write!(&mut text, "{value}").expect("writing to String cannot fail");
+                }
+                self.host
+                    .output(&text)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Ask { target, prompt } => {
+                let text = self.render_parts(prompt, program, environment, span)?;
+                let answer = self
+                    .host
+                    .input(&text)
+                    .map_err(|message| runtime_error(span, message))?;
+                environment.last_answer = Some(answer.clone());
+                environment.set(
+                    program.vocabulary.answer.clone(),
+                    Value::Text(answer.clone()),
+                );
+                if let Some(name) = target {
+                    environment.set(name.clone(), Value::Text(answer));
+                }
+            }
+            StatementKind::Assign { name, value } => {
+                let value = match value {
+                    Assignment::Parts(parts) => {
+                        Value::Text(self.render_parts(parts, program, environment, span)?)
+                    }
+                    Assignment::List(items) => Value::List(
+                        items
+                            .iter()
+                            .map(|parts| {
+                                self.render_parts(parts, program, environment, span)
+                                    .map(Value::Text)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?,
+                    ),
+                };
+                environment.set(name.clone(), value);
+            }
+            StatementKind::AddTo { item, list } => {
+                let item = Value::Text(self.render_parts(item, program, environment, span)?);
+                let Some(Value::List(items)) = environment.get_mut(list) else {
+                    return Err(runtime_error(
+                        span,
+                        format!("`{list}` is not a declared list"),
+                    ));
+                };
+                items.push(item);
+            }
+            StatementKind::RemoveFrom { item, list } => {
+                let item = Value::Text(self.render_parts(item, program, environment, span)?);
+                let Some(Value::List(items)) = environment.get_mut(list) else {
+                    return Err(runtime_error(
+                        span,
+                        format!("`{list}` is not a declared list"),
+                    ));
+                };
+                if let Some(index) = items.iter().position(|candidate| candidate == &item) {
+                    items.remove(index);
+                } else {
+                    return Err(runtime_error(
+                        span,
+                        format!("`{item}` is not in list `{list}`"),
+                    ));
+                }
+            }
+            StatementKind::Sleep(seconds) => self
+                .host
+                .sleep(*seconds)
+                .map_err(|message| runtime_error(span, message))?,
+            StatementKind::SleepExpression(expression) => {
+                let seconds = numeric_value(
+                    self.evaluate(expression, program, environment, span)?,
+                    "sleep",
+                    span,
+                )?;
+                if seconds < 0.0 {
+                    return Err(runtime_error(
+                        span,
+                        "sleep duration cannot be negative".to_owned(),
+                    ));
+                }
+                self.host
+                    .sleep(seconds)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Forward(steps) => self
+                .host
+                .turtle_forward(*steps)
+                .map_err(|message| runtime_error(span, message))?,
+            StatementKind::ForwardExpression(expression) => {
+                let steps = numeric_value(
+                    self.evaluate(expression, program, environment, span)?,
+                    "forward",
+                    span,
+                )?;
+                self.host
+                    .turtle_forward(steps)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Turn(turn) => self
+                .host
+                .turtle_turn(*turn)
+                .map_err(|message| runtime_error(span, message))?,
+            StatementKind::TurnExpression(expression) => {
+                let degrees = numeric_value(
+                    self.evaluate(expression, program, environment, span)?,
+                    "turn",
+                    span,
+                )?;
+                self.host
+                    .turtle_turn(Turn::Degrees(degrees))
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Play(note) => self
+                .host
+                .play_note(note)
+                .map_err(|message| runtime_error(span, message))?,
+            StatementKind::PlayExpression(expression) => {
+                let note = self
+                    .evaluate(expression, program, environment, span)?
+                    .to_string();
+                self.host
+                    .play_note(&note)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Clear => self
+                .host
+                .turtle_clear()
+                .map_err(|message| runtime_error(span, message))?,
+            StatementKind::Color(parts) => {
+                let color = self.render_parts(parts, program, environment, span)?;
+                self.host
+                    .turtle_color(&color)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::ColorExpression(expression) => {
+                let color = self
+                    .evaluate(expression, program, environment, span)?
+                    .to_string();
+                self.host
+                    .turtle_color(&color)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::Echo(prefix) => {
+                let answer = environment.last_answer.as_deref().ok_or_else(|| {
+                    runtime_error(span, "echo is used before any ask command".to_owned())
+                })?;
+                let text = format!("{prefix} {answer}");
+                self.host
+                    .output(&text)
+                    .map_err(|message| runtime_error(span, message))?;
+            }
+            StatementKind::AssignExpression { name, expression } => {
+                let value = self.evaluate(expression, program, environment, span)?;
+                environment.set(name.clone(), value);
+            }
+            StatementKind::If {
+                branches,
+                otherwise,
+            } => {
+                for (condition, body) in branches {
+                    if self
+                        .evaluate(condition, program, environment, span)?
+                        .as_boolean()
+                        .map_err(|message| runtime_error(span, message))?
+                    {
+                        return self.execute_block(body, program, environment);
+                    }
+                }
+                return self.execute_block(otherwise, program, environment);
+            }
+            StatementKind::IfPressed {
+                key,
+                body,
+                otherwise,
+            } => {
+                let pressed = self
+                    .host
+                    .key_pressed(key)
+                    .map_err(|message| runtime_error(span, message))?;
+                if pressed {
+                    return self.execute_block(body, program, environment);
+                }
+                return self.execute_block(otherwise, program, environment);
+            }
+            StatementKind::Repeat { count, body } => {
+                let count = integer_value(
+                    self.evaluate(count, program, environment, span)?,
+                    "repeat count",
+                    span,
+                )?;
+                if count < 0 {
+                    return Err(runtime_error(
+                        span,
+                        "repeat count cannot be negative".to_owned(),
+                    ));
+                }
+                for _ in 0..count {
+                    match self.execute_block(body, program, environment)? {
+                        Flow::Continue => {}
+                        returned @ Flow::Return(_) => return Ok(returned),
+                    }
+                }
+            }
+            StatementKind::ForList {
+                variable,
+                list,
+                body,
+            } => {
+                let Some(Value::List(items)) = environment.get(list).cloned() else {
+                    return Err(runtime_error(span, format!("`{list}` is not a list")));
+                };
+                for item in items {
+                    environment.set(variable.clone(), item);
+                    match self.execute_block(body, program, environment)? {
+                        Flow::Continue => {}
+                        returned @ Flow::Return(_) => return Ok(returned),
+                    }
+                }
+            }
+            StatementKind::ForRange {
+                variable,
+                start,
+                end,
+                step,
+                end_inclusive,
+                body,
+            } => {
+                let start = integer_value(
+                    self.evaluate(start, program, environment, span)?,
+                    "range start",
+                    span,
+                )?;
+                let end = integer_value(
+                    self.evaluate(end, program, environment, span)?,
+                    "range end",
+                    span,
+                )?;
+                let step = if let Some(step) = step {
+                    integer_value(
+                        self.evaluate(step, program, environment, span)?,
+                        "range step",
+                        span,
+                    )?
+                } else {
+                    1
+                };
+                if step == 0 {
+                    return Err(runtime_error(span, "range step cannot be zero".to_owned()));
+                }
+                let mut current = start;
+                while if step > 0 {
+                    if *end_inclusive {
+                        current <= end
+                    } else {
+                        current < end
+                    }
+                } else if *end_inclusive {
+                    current >= end
+                } else {
+                    current > end
+                } {
+                    environment.set(variable.clone(), Value::Number(current as f64));
+                    match self.execute_block(body, program, environment)? {
+                        Flow::Continue => {}
+                        returned @ Flow::Return(_) => return Ok(returned),
+                    }
+                    current = current
+                        .checked_add(step)
+                        .ok_or_else(|| runtime_error(span, "range value overflow".to_owned()))?;
+                }
+            }
+            StatementKind::While { condition, body } => loop {
+                if !self
+                    .evaluate(condition, program, environment, span)?
+                    .as_boolean()
+                    .map_err(|message| runtime_error(span, message))?
+                {
+                    break;
+                }
+                match self.execute_block(body, program, environment)? {
+                    Flow::Continue => {}
+                    returned @ Flow::Return(_) => return Ok(returned),
+                }
+            },
+            StatementKind::Define { .. } => {}
+            StatementKind::Call { name, arguments } => {
+                let _ = self.call_function(name, arguments, program, environment, span)?;
+            }
+            StatementKind::Return(expression) => {
+                if self.call_depth == 0 {
+                    return Err(runtime_error(
+                        span,
+                        "return can only be used inside a function".to_owned(),
+                    ));
+                }
+                let value = expression
+                    .as_ref()
+                    .map(|expression| self.evaluate(expression, program, environment, span))
+                    .transpose()?;
+                return Ok(Flow::Return(value));
+            }
+        }
+        Ok(Flow::Continue)
+    }
+}

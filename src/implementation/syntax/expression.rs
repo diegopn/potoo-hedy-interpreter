@@ -1,3 +1,5 @@
+use super::*;
+
 #[derive(Clone, Debug, PartialEq)]
 enum ExprToken {
     Number(f64),
@@ -406,7 +408,7 @@ impl ExpressionParser<'_> {
     }
 }
 
-fn parse_expression(
+pub(super) fn parse_expression(
     source: &str,
     level: Level,
     vocabulary: &Vocabulary,
@@ -423,7 +425,7 @@ fn parse_expression(
     .parse()
 }
 
-fn parse_condition(
+pub(super) fn parse_condition(
     source: &str,
     level: Level,
     vocabulary: &Vocabulary,

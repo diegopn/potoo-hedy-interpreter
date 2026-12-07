@@ -16,3 +16,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "potoo-hedy"
 path = "src/bin/potoo-hedy.rs"
+
+[profile.release]
+strip = "symbols"

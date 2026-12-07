@@ -1,16 +1,19 @@
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::time::Duration;
 
 use potoo_hedy_interpreter::{Host, Interpreter, Level, Turn, Vocabulary, parse};
 
-struct CliHost {
+struct CliHost<'a> {
     random_state: u64,
+    stdout: BufWriter<io::StdoutLock<'a>>,
 }
 
-impl Host for CliHost {
+impl Host for CliHost<'_> {
     fn input(&mut self, prompt: &str) -> Result<String, String> {
-        print!("{prompt}");
-        io::stdout().flush().map_err(|error| error.to_string())?;
+        self.stdout
+            .write_all(prompt.as_bytes())
+            .map_err(|error| error.to_string())?;
+        self.flush()?;
         let mut input = String::new();
         io::stdin()
             .read_line(&mut input)
@@ -19,8 +22,14 @@ impl Host for CliHost {
     }
 
     fn output(&mut self, text: &str) -> Result<(), String> {
-        println!("{text}");
-        Ok(())
+        self.stdout
+            .write_all(text.as_bytes())
+            .and_then(|()| self.stdout.write_all(b"\n"))
+            .map_err(|error| error.to_string())
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        self.stdout.flush().map_err(|error| error.to_string())
     }
 
     fn random_index(&mut self, length: usize) -> Result<usize, String> {
@@ -34,6 +43,7 @@ impl Host for CliHost {
     }
 
     fn sleep(&mut self, seconds: f64) -> Result<(), String> {
+        self.flush()?;
         let duration = Duration::try_from_secs_f64(seconds)
             .map_err(|error| format!("invalid sleep duration: {error}"))?;
         std::thread::sleep(duration);
@@ -100,7 +110,12 @@ fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .as_nanos() as u64
         | 1;
-    Interpreter::new(CliHost { random_state: seed })
+    let stdout = io::stdout();
+    let host = CliHost {
+        random_state: seed,
+        stdout: BufWriter::new(stdout.lock()),
+    };
+    Interpreter::new(host)
         .run(&program)
         .map_err(|error| error.to_string())?;
     Ok(())

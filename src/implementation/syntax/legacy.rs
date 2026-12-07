@@ -1,4 +1,6 @@
-fn parse_legacy_value(
+use super::*;
+
+pub(super) fn parse_legacy_value(
     source: &str,
     level: Level,
     vocabulary: &Vocabulary,
@@ -53,7 +55,7 @@ fn parse_legacy_value(
     Ok(Expression::Literal(Value::Text(source.to_owned())))
 }
 
-fn parse_statement(
+pub(super) fn parse_statement(
     line: &str,
     span: Span,
     level: Level,
@@ -279,7 +281,7 @@ fn parse_statement(
     )))
 }
 
-fn command_tail<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
+pub(super) fn command_tail<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = line.strip_prefix(keyword)?;
     if rest.is_empty() {
         Some("")
@@ -290,13 +292,13 @@ fn command_tail<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
     }
 }
 
-fn split_assignment<'a>(line: &'a str, keyword: &str) -> Option<(&'a str, &'a str)> {
+pub(super) fn split_assignment<'a>(line: &'a str, keyword: &str) -> Option<(&'a str, &'a str)> {
     let separator = format!(" {keyword} ");
     let (name, right) = line.split_once(&separator)?;
     Some((name.trim(), right.trim()))
 }
 
-fn split_two_word_command<'a>(
+pub(super) fn split_two_word_command<'a>(
     line: &'a str,
     first: &str,
     second: &str,
@@ -308,7 +310,7 @@ fn split_two_word_command<'a>(
     Some((item.trim(), list.trim()))
 }
 
-fn split_list_items(source: &str) -> Vec<&str> {
+pub(super) fn split_list_items(source: &str) -> Vec<&str> {
     let mut items = Vec::new();
     let mut start = 0;
     let mut quote = None;
@@ -327,7 +329,7 @@ fn split_list_items(source: &str) -> Vec<&str> {
     items
 }
 
-fn parse_parts(
+pub(super) fn parse_parts(
     source: &str,
     level: Level,
     vocabulary: &Vocabulary,
@@ -411,44 +413,11 @@ fn parse_parts(
     Ok(parts)
 }
 
-fn skip_separators(source: &str, mut cursor: usize) -> usize {
-    while cursor < source.len() {
-        let character = source[cursor..]
-            .chars()
-            .next()
-            .expect("cursor is in bounds");
-        if character.is_whitespace() || is_comma(character) {
-            cursor += character.len_utf8();
-        } else {
-            break;
-        }
-    }
-    cursor
-}
-
-fn read_word(source: &str, cursor: usize) -> Option<(&str, usize)> {
-    if cursor >= source.len() {
-        return None;
-    }
-    let rest = &source[cursor..];
-    let end = rest
-        .char_indices()
-        .find_map(|(index, character)| {
-            if character.is_whitespace() || is_comma(character) {
-                Some(index)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(rest.len());
-    if end == 0 {
-        None
-    } else {
-        Some((&rest[..end], cursor + end))
-    }
-}
-
-fn parse_finite_number(source: &str, command: &str, span: Span) -> Result<f64, Diagnostic> {
+pub(super) fn parse_finite_number(
+    source: &str,
+    command: &str,
+    span: Span,
+) -> Result<f64, Diagnostic> {
     let value = source.parse::<f64>().map_err(|_| Diagnostic {
         span,
         message: format!("{command} requires a numeric literal"),
@@ -463,13 +432,13 @@ fn parse_finite_number(source: &str, command: &str, span: Span) -> Result<f64, D
     }
 }
 
-fn valid_identifier(name: &str) -> bool {
+pub(super) fn valid_identifier(name: &str) -> bool {
     let mut characters = name.chars();
     matches!(characters.next(), Some(character) if character.is_alphabetic() || character == '_')
         && characters.all(|character| character.is_alphanumeric() || character == '_')
 }
 
-fn valid_note(note: &str) -> bool {
+pub(super) fn valid_note(note: &str) -> bool {
     let bytes = note.as_bytes();
     matches!(bytes.first(), Some(b'A'..=b'G'))
         && (bytes.len() == 1
@@ -477,7 +446,7 @@ fn valid_note(note: &str) -> bool {
             || (bytes.len() == 3 && matches!(bytes[1], b'#' | b'b') && bytes[2].is_ascii_digit()))
 }
 
-fn is_turtle_color(color: &str) -> bool {
+pub(super) fn is_turtle_color(color: &str) -> bool {
     matches!(
         color,
         "black"
