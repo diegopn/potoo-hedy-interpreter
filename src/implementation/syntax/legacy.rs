@@ -61,26 +61,50 @@ pub(super) fn parse_statement(
     level: Level,
     vocabulary: &Vocabulary,
 ) -> Result<Statement, Diagnostic> {
+    if let Some(statement) = parse_output_input_statement(line, span, level, vocabulary)? {
+        return Ok(statement);
+    }
+    if let Some(statement) = parse_host_statement(line, span, level, vocabulary)? {
+        return Ok(statement);
+    }
+    if let Some(statement) = parse_assignment_statement(line, span, level, vocabulary)? {
+        return Ok(statement);
+    }
+    if let Some(statement) = parse_list_mutation_statement(line, span, level, vocabulary)? {
+        return Ok(statement);
+    }
+    Err(Diagnostic {
+        span,
+        message: format!("unsupported syntax at Hedy level {}", level.number()),
+    })
+}
+
+fn parse_output_input_statement(
+    line: &str,
+    span: Span,
+    level: Level,
+    vocabulary: &Vocabulary,
+) -> Result<Option<Statement>, Diagnostic> {
     let invalid = |message: String| Diagnostic { span, message };
 
     if let Some(rest) = command_tail(line, &vocabulary.echo) {
         if level != Level::One {
             return Err(invalid("echo is available only at Hedy level 1".to_owned()));
         }
-        return Ok(Statement {
+        return Ok(Some(Statement {
             span,
             kind: StatementKind::Echo(rest.to_owned()),
-        });
+        }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.print) {
         if rest.is_empty() {
             return Err(invalid("print requires text".to_owned()));
         }
-        return Ok(Statement {
+        return Ok(Some(Statement {
             span,
             kind: StatementKind::Print(parse_parts(rest, level, vocabulary, span)?),
-        });
+        }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.ask) {
@@ -94,14 +118,25 @@ pub(super) fn parse_statement(
         if rest.is_empty() {
             return Err(invalid("ask requires a question".to_owned()));
         }
-        return Ok(Statement {
+        return Ok(Some(Statement {
             span,
             kind: StatementKind::Ask {
                 target: None,
                 prompt: parse_parts(rest, level, vocabulary, span)?,
             },
-        });
+        }));
     }
+
+    Ok(None)
+}
+
+fn parse_host_statement(
+    line: &str,
+    span: Span,
+    level: Level,
+    vocabulary: &Vocabulary,
+) -> Result<Option<Statement>, Diagnostic> {
+    let invalid = |message: String| Diagnostic { span, message };
 
     if let Some(rest) = command_tail(line, &vocabulary.forward) {
         let kind = if rest.is_empty() {
@@ -111,7 +146,7 @@ pub(super) fn parse_statement(
         } else {
             StatementKind::Forward(parse_finite_number(rest, "forward", span)?)
         };
-        return Ok(Statement { span, kind });
+        return Ok(Some(Statement { span, kind }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.turn) {
@@ -134,7 +169,7 @@ pub(super) fn parse_statement(
         } else {
             StatementKind::Turn(Turn::Degrees(parse_finite_number(rest, "turn", span)?))
         };
-        return Ok(Statement { span, kind });
+        return Ok(Some(Statement { span, kind }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.play) {
@@ -148,7 +183,7 @@ pub(super) fn parse_statement(
         } else {
             return Err(invalid("play requires a musical note".to_owned()));
         };
-        return Ok(Statement { span, kind });
+        return Ok(Some(Statement { span, kind }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.sleep) {
@@ -164,7 +199,7 @@ pub(super) fn parse_statement(
             }
             StatementKind::Sleep(seconds)
         };
-        return Ok(Statement { span, kind });
+        return Ok(Some(Statement { span, kind }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.clear) {
@@ -174,10 +209,10 @@ pub(super) fn parse_statement(
         if !rest.is_empty() {
             return Err(invalid("clear does not take arguments".to_owned()));
         }
-        return Ok(Statement {
+        return Ok(Some(Statement {
             span,
             kind: StatementKind::Clear,
-        });
+        }));
     }
 
     if let Some(rest) = command_tail(line, &vocabulary.color) {
@@ -194,8 +229,19 @@ pub(super) fn parse_statement(
         } else {
             StatementKind::Color(parse_parts(rest, level, vocabulary, span)?)
         };
-        return Ok(Statement { span, kind });
+        return Ok(Some(Statement { span, kind }));
     }
+
+    Ok(None)
+}
+
+fn parse_assignment_statement(
+    line: &str,
+    span: Span,
+    level: Level,
+    vocabulary: &Vocabulary,
+) -> Result<Option<Statement>, Diagnostic> {
+    let invalid = |message: String| Diagnostic { span, message };
 
     if level >= Level::Two {
         if let Some((name, right)) = split_assignment(line, &vocabulary.is) {
@@ -209,13 +255,13 @@ pub(super) fn parse_statement(
                 if prompt.is_empty() {
                     return Err(invalid("ask requires a question".to_owned()));
                 }
-                return Ok(Statement {
+                return Ok(Some(Statement {
                     span,
                     kind: StatementKind::Ask {
                         target: Some(name.to_owned()),
                         prompt: parse_parts(prompt, level, vocabulary, span)?,
                     },
-                });
+                }));
             }
 
             let value = if level >= Level::Three {
@@ -234,28 +280,39 @@ pub(super) fn parse_statement(
                 Assignment::Parts(parse_parts(right, level, vocabulary, span)?)
             };
 
-            return Ok(Statement {
+            return Ok(Some(Statement {
                 span,
                 kind: StatementKind::Assign {
                     name: name.to_owned(),
                     value,
                 },
-            });
+            }));
         }
     }
+
+    Ok(None)
+}
+
+fn parse_list_mutation_statement(
+    line: &str,
+    span: Span,
+    level: Level,
+    vocabulary: &Vocabulary,
+) -> Result<Option<Statement>, Diagnostic> {
+    let invalid = |message: String| Diagnostic { span, message };
 
     if (Level::Three..Level::Thirteen).contains(&level) {
         if let Some((item, list)) = split_two_word_command(line, &vocabulary.add, &vocabulary.to) {
             if !valid_identifier(list) || item.is_empty() {
                 return Err(invalid("add syntax is `add item to list`".to_owned()));
             }
-            return Ok(Statement {
+            return Ok(Some(Statement {
                 span,
                 kind: StatementKind::AddTo {
                     item: parse_parts(item, level, vocabulary, span)?,
                     list: list.to_owned(),
                 },
-            });
+            }));
         }
         if let Some((item, list)) =
             split_two_word_command(line, &vocabulary.remove, &vocabulary.from)
@@ -265,20 +322,17 @@ pub(super) fn parse_statement(
                     "remove syntax is `remove item from list`".to_owned(),
                 ));
             }
-            return Ok(Statement {
+            return Ok(Some(Statement {
                 span,
                 kind: StatementKind::RemoveFrom {
                     item: parse_parts(item, level, vocabulary, span)?,
                     list: list.to_owned(),
                 },
-            });
+            }));
         }
     }
 
-    Err(invalid(format!(
-        "unsupported syntax at Hedy level {}",
-        level.number()
-    )))
+    Ok(None)
 }
 
 pub(super) fn command_tail<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {

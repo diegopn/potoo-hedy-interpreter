@@ -53,6 +53,61 @@ impl<H: Host> Interpreter<H> {
         program: &Program,
         environment: &mut Environment,
     ) -> Result<Flow, RuntimeError> {
+        match &statement.kind {
+            StatementKind::Print(_)
+            | StatementKind::PrintExpressions(_)
+            | StatementKind::Echo(_) => {
+                self.execute_output_statement(statement, program, environment)?;
+            }
+            StatementKind::Ask { .. } => {
+                self.execute_input_statement(statement, program, environment)?;
+            }
+            StatementKind::Assign { .. } | StatementKind::AssignExpression { .. } => {
+                self.execute_assignment_statement(statement, program, environment)?;
+            }
+            StatementKind::AddTo { .. } | StatementKind::RemoveFrom { .. } => {
+                self.execute_list_statement(statement, program, environment)?;
+            }
+            StatementKind::Sleep(_) | StatementKind::SleepExpression(_) => {
+                self.execute_sleep_statement(statement, program, environment)?;
+            }
+            StatementKind::Forward(_)
+            | StatementKind::ForwardExpression(_)
+            | StatementKind::Turn(_)
+            | StatementKind::TurnExpression(_)
+            | StatementKind::Play(_)
+            | StatementKind::PlayExpression(_)
+            | StatementKind::Clear
+            | StatementKind::Color(_)
+            | StatementKind::ColorExpression(_) => {
+                self.execute_turtle_statement(statement, program, environment)?;
+            }
+            StatementKind::If { .. } | StatementKind::IfPressed { .. } => {
+                return self.execute_conditional_statement(statement, program, environment);
+            }
+            StatementKind::Repeat { .. }
+            | StatementKind::ForList { .. }
+            | StatementKind::ForRange { .. }
+            | StatementKind::While { .. } => {
+                return self.execute_loop_statement(statement, program, environment);
+            }
+            StatementKind::Define { .. } => {}
+            StatementKind::Call { name, arguments } => {
+                self.execute_function_call(name, arguments, program, environment, statement.span)?;
+            }
+            StatementKind::Return(expression) => {
+                return self.execute_return_statement(expression, statement, program, environment);
+            }
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn execute_output_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
         let span = statement.span;
         match &statement.kind {
             StatementKind::Print(parts) => {
@@ -74,21 +129,54 @@ impl<H: Host> Interpreter<H> {
                     .output(&text)
                     .map_err(|message| runtime_error(span, message))?;
             }
-            StatementKind::Ask { target, prompt } => {
-                let text = self.render_parts(prompt, program, environment, span)?;
-                let answer = self
-                    .host
-                    .input(&text)
+            StatementKind::Echo(prefix) => {
+                let answer = environment.last_answer.as_deref().ok_or_else(|| {
+                    runtime_error(span, "echo is used before any ask command".to_owned())
+                })?;
+                let text = format!("{prefix} {answer}");
+                self.host
+                    .output(&text)
                     .map_err(|message| runtime_error(span, message))?;
-                environment.last_answer = Some(answer.clone());
-                environment.set(
-                    program.vocabulary.answer.clone(),
-                    Value::Text(answer.clone()),
-                );
-                if let Some(name) = target {
-                    environment.set(name.clone(), Value::Text(answer));
-                }
             }
+            _ => unreachable!("output dispatcher received a non-output statement"),
+        }
+        Ok(())
+    }
+
+    fn execute_input_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
+        let span = statement.span;
+        let StatementKind::Ask { target, prompt } = &statement.kind else {
+            unreachable!("input dispatcher received a non-input statement");
+        };
+        let text = self.render_parts(prompt, program, environment, span)?;
+        let answer = self
+            .host
+            .input(&text)
+            .map_err(|message| runtime_error(span, message))?;
+        environment.last_answer = Some(answer.clone());
+        environment.set(
+            program.vocabulary.answer.clone(),
+            Value::Text(answer.clone()),
+        );
+        if let Some(name) = target {
+            environment.set(name.clone(), Value::Text(answer));
+        }
+        Ok(())
+    }
+
+    fn execute_assignment_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::Assign { name, value } => {
                 let value = match value {
                     Assignment::Parts(parts) => {
@@ -106,6 +194,23 @@ impl<H: Host> Interpreter<H> {
                 };
                 environment.set(name.clone(), value);
             }
+            StatementKind::AssignExpression { name, expression } => {
+                let value = self.evaluate(expression, program, environment, span)?;
+                environment.set(name.clone(), value);
+            }
+            _ => unreachable!("assignment dispatcher received a non-assignment statement"),
+        }
+        Ok(())
+    }
+
+    fn execute_list_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::AddTo { item, list } => {
                 let item = Value::Text(self.render_parts(item, program, environment, span)?);
                 let Some(Value::List(items)) = environment.get_mut(list) else {
@@ -133,6 +238,19 @@ impl<H: Host> Interpreter<H> {
                     ));
                 }
             }
+            _ => unreachable!("list dispatcher received a non-list statement"),
+        }
+        Ok(())
+    }
+
+    fn execute_sleep_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::Sleep(seconds) => self
                 .host
                 .sleep(*seconds)
@@ -153,6 +271,19 @@ impl<H: Host> Interpreter<H> {
                     .sleep(seconds)
                     .map_err(|message| runtime_error(span, message))?;
             }
+            _ => unreachable!("sleep dispatcher received a non-sleep statement"),
+        }
+        Ok(())
+    }
+
+    fn execute_turtle_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<(), RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::Forward(steps) => self
                 .host
                 .turtle_forward(*steps)
@@ -211,47 +342,42 @@ impl<H: Host> Interpreter<H> {
                     .turtle_color(&color)
                     .map_err(|message| runtime_error(span, message))?;
             }
-            StatementKind::Echo(prefix) => {
-                let answer = environment.last_answer.as_deref().ok_or_else(|| {
-                    runtime_error(span, "echo is used before any ask command".to_owned())
-                })?;
-                let text = format!("{prefix} {answer}");
-                self.host
-                    .output(&text)
-                    .map_err(|message| runtime_error(span, message))?;
-            }
-            StatementKind::AssignExpression { name, expression } => {
-                let value = self.evaluate(expression, program, environment, span)?;
-                environment.set(name.clone(), value);
-            }
-            StatementKind::If { .. } | StatementKind::IfPressed { .. } => {
-                return self.execute_conditional_statement(statement, program, environment);
-            }
-            StatementKind::Repeat { .. }
-            | StatementKind::ForList { .. }
-            | StatementKind::ForRange { .. }
-            | StatementKind::While { .. } => {
-                return self.execute_loop_statement(statement, program, environment);
-            }
-            StatementKind::Define { .. } => {}
-            StatementKind::Call { name, arguments } => {
-                let _ = self.call_function(name, arguments, program, environment, span)?;
-            }
-            StatementKind::Return(expression) => {
-                if self.call_depth == 0 {
-                    return Err(runtime_error(
-                        span,
-                        "return can only be used inside a function".to_owned(),
-                    ));
-                }
-                let value = expression
-                    .as_ref()
-                    .map(|expression| self.evaluate(expression, program, environment, span))
-                    .transpose()?;
-                return Ok(Flow::Return(value));
-            }
+            _ => unreachable!("turtle dispatcher received a non-turtle statement"),
         }
-        Ok(Flow::Continue)
+        Ok(())
+    }
+
+    fn execute_function_call(
+        &mut self,
+        name: &str,
+        arguments: &[Expression],
+        program: &Program,
+        environment: &mut Environment,
+        span: Span,
+    ) -> Result<(), RuntimeError> {
+        let _ = self.call_function(name, arguments, program, environment, span)?;
+        Ok(())
+    }
+
+    fn execute_return_statement(
+        &mut self,
+        expression: &Option<Expression>,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
+        let span = statement.span;
+        if self.call_depth == 0 {
+            return Err(runtime_error(
+                span,
+                "return can only be used inside a function".to_owned(),
+            ));
+        }
+        let value = expression
+            .as_ref()
+            .map(|expression| self.evaluate(expression, program, environment, span))
+            .transpose()?;
+        Ok(Flow::Return(value))
     }
 
     fn execute_conditional_statement(
