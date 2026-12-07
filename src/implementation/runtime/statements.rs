@@ -224,6 +224,44 @@ impl<H: Host> Interpreter<H> {
                 let value = self.evaluate(expression, program, environment, span)?;
                 environment.set(name.clone(), value);
             }
+            StatementKind::If { .. } | StatementKind::IfPressed { .. } => {
+                return self.execute_conditional_statement(statement, program, environment);
+            }
+            StatementKind::Repeat { .. }
+            | StatementKind::ForList { .. }
+            | StatementKind::ForRange { .. }
+            | StatementKind::While { .. } => {
+                return self.execute_loop_statement(statement, program, environment);
+            }
+            StatementKind::Define { .. } => {}
+            StatementKind::Call { name, arguments } => {
+                let _ = self.call_function(name, arguments, program, environment, span)?;
+            }
+            StatementKind::Return(expression) => {
+                if self.call_depth == 0 {
+                    return Err(runtime_error(
+                        span,
+                        "return can only be used inside a function".to_owned(),
+                    ));
+                }
+                let value = expression
+                    .as_ref()
+                    .map(|expression| self.evaluate(expression, program, environment, span))
+                    .transpose()?;
+                return Ok(Flow::Return(value));
+            }
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn execute_conditional_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::If {
                 branches,
                 otherwise,
@@ -237,7 +275,7 @@ impl<H: Host> Interpreter<H> {
                         return self.execute_block(body, program, environment);
                     }
                 }
-                return self.execute_block(otherwise, program, environment);
+                self.execute_block(otherwise, program, environment)
             }
             StatementKind::IfPressed {
                 key,
@@ -249,10 +287,23 @@ impl<H: Host> Interpreter<H> {
                     .key_pressed(key)
                     .map_err(|message| runtime_error(span, message))?;
                 if pressed {
-                    return self.execute_block(body, program, environment);
+                    self.execute_block(body, program, environment)
+                } else {
+                    self.execute_block(otherwise, program, environment)
                 }
-                return self.execute_block(otherwise, program, environment);
             }
+            _ => unreachable!("conditional dispatcher received a non-conditional statement"),
+        }
+    }
+
+    fn execute_loop_statement(
+        &mut self,
+        statement: &Statement,
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
+        let span = statement.span;
+        match &statement.kind {
             StatementKind::Repeat { count, body } => {
                 let count = integer_value(
                     self.evaluate(count, program, environment, span)?,
@@ -266,9 +317,10 @@ impl<H: Host> Interpreter<H> {
                     ));
                 }
                 for _ in 0..count {
-                    match self.execute_block(body, program, environment)? {
-                        Flow::Continue => {}
-                        returned @ Flow::Return(_) => return Ok(returned),
+                    if let returned @ Flow::Return(_) =
+                        self.execute_block(body, program, environment)?
+                    {
+                        return Ok(returned);
                     }
                 }
             }
@@ -282,9 +334,10 @@ impl<H: Host> Interpreter<H> {
                 };
                 for item in items {
                     environment.set(variable.clone(), item);
-                    match self.execute_block(body, program, environment)? {
-                        Flow::Continue => {}
-                        returned @ Flow::Return(_) => return Ok(returned),
+                    if let returned @ Flow::Return(_) =
+                        self.execute_block(body, program, environment)?
+                    {
+                        return Ok(returned);
                     }
                 }
             }
@@ -331,9 +384,10 @@ impl<H: Host> Interpreter<H> {
                     current > end
                 } {
                     environment.set(variable.clone(), Value::Number(current as f64));
-                    match self.execute_block(body, program, environment)? {
-                        Flow::Continue => {}
-                        returned @ Flow::Return(_) => return Ok(returned),
+                    if let returned @ Flow::Return(_) =
+                        self.execute_block(body, program, environment)?
+                    {
+                        return Ok(returned);
                     }
                     current = current
                         .checked_add(step)
@@ -348,28 +402,13 @@ impl<H: Host> Interpreter<H> {
                 {
                     break;
                 }
-                match self.execute_block(body, program, environment)? {
-                    Flow::Continue => {}
-                    returned @ Flow::Return(_) => return Ok(returned),
+                if let returned @ Flow::Return(_) =
+                    self.execute_block(body, program, environment)?
+                {
+                    return Ok(returned);
                 }
             },
-            StatementKind::Define { .. } => {}
-            StatementKind::Call { name, arguments } => {
-                let _ = self.call_function(name, arguments, program, environment, span)?;
-            }
-            StatementKind::Return(expression) => {
-                if self.call_depth == 0 {
-                    return Err(runtime_error(
-                        span,
-                        "return can only be used inside a function".to_owned(),
-                    ));
-                }
-                let value = expression
-                    .as_ref()
-                    .map(|expression| self.evaluate(expression, program, environment, span))
-                    .transpose()?;
-                return Ok(Flow::Return(value));
-            }
+            _ => unreachable!("loop dispatcher received a non-loop statement"),
         }
         Ok(Flow::Continue)
     }
