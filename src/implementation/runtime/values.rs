@@ -44,7 +44,7 @@ pub(super) fn numeric_value(value: Value, context: &str, span: Span) -> Result<f
 
 pub(super) fn integer_value(value: Value, context: &str, span: Span) -> Result<i64, RuntimeError> {
     let number = numeric_value(value, context, span)?;
-    if number.fract() != 0.0 || number < i64::MIN as f64 || number > i64::MAX as f64 {
+    if number.fract() != 0.0 || number < i64::MIN as f64 || number >= i64::MAX as f64 {
         return Err(runtime_error(span, format!("{context} must be an integer")));
     }
     Ok(number as i64)
@@ -58,12 +58,7 @@ pub(super) fn evaluate_binary(
 ) -> Result<Value, RuntimeError> {
     let value = match operator {
         BinaryOperator::Add => match (&left, &right) {
-            (Value::Text(left), Value::Text(right)) => {
-                match (left.parse::<f64>(), right.parse::<f64>()) {
-                    (Ok(left), Ok(right)) => Value::Number(left + right),
-                    _ => Value::Text(format!("{left}{right}")),
-                }
-            }
+            (Value::Text(left), Value::Text(right)) => Value::Text(format!("{left}{right}")),
             (Value::Number(_), _) | (_, Value::Number(_)) => Value::Number(
                 numeric_value(left, "addition", span)? + numeric_value(right, "addition", span)?,
             ),

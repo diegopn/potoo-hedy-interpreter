@@ -4,7 +4,7 @@
 
 Implements level-aware Hedy parsing and execution, with explicit syntax handling for blocks, conditionals, definitions, loops and legacy forms. This document describes the current local implementation and the boundaries future changes should preserve. The interpreter remains an independent Rust crate; IDE adapters and cross-interpreter orchestration belong outside this repository.
 
-- Package: `potoo-hedy-interpreter` `0.3.0`
+- Package: `potoo-hedy-interpreter` `0.4.0`
 - License: `GPL-3.0-or-later`
 - Repository: https://github.com/diegopn/potoo-hedy-interpreter
 - Executable target(s):

@@ -9,6 +9,17 @@ pub(super) fn parse_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Statement> {
+    const MAX_BLOCK_DEPTH: usize = 16;
+    if nesting >= MAX_BLOCK_DEPTH {
+        if let Some(line) = lines.get(*cursor) {
+            diagnostics.push(Diagnostic {
+                span: line.span,
+                message: "block nesting limit exceeded".to_owned(),
+            });
+        }
+        *cursor = lines.len();
+        return Vec::new();
+    }
     let mut statements = Vec::new();
     while *cursor < lines.len() {
         let line = &lines[*cursor];
@@ -70,7 +81,15 @@ pub(super) fn parse_block(
         } else if begins_command(&line.text, &vocabulary.define)
             || begins_command(&line.text, "def")
         {
-            parse_define_block(lines, cursor, indent, level, vocabulary, diagnostics)
+            parse_define_block(
+                lines,
+                cursor,
+                indent,
+                level,
+                vocabulary,
+                nesting,
+                diagnostics,
+            )
         } else {
             let source_line = line.clone();
             *cursor += 1;

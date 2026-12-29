@@ -143,8 +143,10 @@ fn parse_host_statement(
             StatementKind::Forward(50.0)
         } else if level >= Level::Seven {
             StatementKind::ForwardExpression(parse_expression(rest, level, vocabulary, span)?)
-        } else {
+        } else if rest.parse::<f64>().is_ok() {
             StatementKind::Forward(parse_finite_number(rest, "forward", span)?)
+        } else {
+            StatementKind::ForwardExpression(parse_legacy_value(rest, level, vocabulary, span)?)
         };
         return Ok(Some(Statement { span, kind }));
     }
@@ -162,12 +164,16 @@ fn parse_host_statement(
                     ));
                 }
             }
-        } else if rest.is_empty() {
+        } else if rest == vocabulary.left {
+            StatementKind::Turn(Turn::Left)
+        } else if rest == vocabulary.right || rest.is_empty() {
             StatementKind::Turn(Turn::Right)
         } else if level >= Level::Seven {
             StatementKind::TurnExpression(parse_expression(rest, level, vocabulary, span)?)
-        } else {
+        } else if rest.parse::<f64>().is_ok() {
             StatementKind::Turn(Turn::Degrees(parse_finite_number(rest, "turn", span)?))
+        } else {
+            StatementKind::TurnExpression(parse_legacy_value(rest, level, vocabulary, span)?)
         };
         return Ok(Some(Statement { span, kind }));
     }
@@ -190,14 +196,18 @@ fn parse_host_statement(
         if level < Level::Two {
             return Err(invalid("sleep is introduced at Hedy level 2".to_owned()));
         }
-        let kind = if level >= Level::Seven {
+        let kind = if rest.is_empty() {
+            StatementKind::Sleep(1.0)
+        } else if level >= Level::Seven {
             StatementKind::SleepExpression(parse_expression(rest, level, vocabulary, span)?)
-        } else {
+        } else if rest.parse::<f64>().is_ok() {
             let seconds = parse_finite_number(rest, "sleep", span)?;
             if seconds < 0.0 {
                 return Err(invalid("sleep duration cannot be negative".to_owned()));
             }
             StatementKind::Sleep(seconds)
+        } else {
+            StatementKind::SleepExpression(parse_legacy_value(rest, level, vocabulary, span)?)
         };
         return Ok(Some(Statement { span, kind }));
     }

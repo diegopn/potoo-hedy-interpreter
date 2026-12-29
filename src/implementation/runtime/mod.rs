@@ -26,20 +26,18 @@ struct Environment {
 impl Environment {
     fn get(&self, name: &str) -> Option<&Value> {
         self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name))
+            .last()
+            .and_then(|scope| scope.get(name))
             .or_else(|| self.variables.get(name))
     }
 
     fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
-        if let Some(scope) = self
+        if self
             .scopes
-            .iter_mut()
-            .rev()
-            .find(|scope| scope.contains_key(name))
+            .last()
+            .is_some_and(|scope| scope.contains_key(name))
         {
-            scope.get_mut(name)
+            self.scopes.last_mut().and_then(|scope| scope.get_mut(name))
         } else {
             self.variables.get_mut(name)
         }
@@ -63,6 +61,7 @@ pub struct Interpreter<H> {
     host: H,
     statement_limit: usize,
     call_depth: usize,
+    stack_depth: usize,
 }
 
 impl<H: Host> Interpreter<H> {
@@ -71,6 +70,7 @@ impl<H: Host> Interpreter<H> {
             host,
             statement_limit: 1_000_000,
             call_depth: 0,
+            stack_depth: 0,
         }
     }
 

@@ -8,6 +8,25 @@ impl<H: Host> Interpreter<H> {
         environment: &mut Environment,
         span: Span,
     ) -> Result<Value, RuntimeError> {
+        if self.stack_depth >= 48 {
+            return Err(runtime_error(
+                span,
+                "execution depth limit exceeded".to_owned(),
+            ));
+        }
+        self.stack_depth += 1;
+        let result = self.evaluate_inner(expression, program, environment, span);
+        self.stack_depth -= 1;
+        result
+    }
+
+    fn evaluate_inner(
+        &mut self,
+        expression: &Expression,
+        program: &Program,
+        environment: &mut Environment,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
         match expression {
             Expression::Literal(value) => Ok(value.clone()),
             Expression::List(expressions) => expressions
@@ -28,7 +47,7 @@ impl<H: Host> Interpreter<H> {
             }
             Expression::Name(name) => match environment.get(name) {
                 Some(value) => Ok(value.clone()),
-                None if program.level < Level::Twelve => Ok(Value::Text(name.clone())),
+                None if program.level <= Level::Twelve => Ok(Value::Text(name.clone())),
                 None => Err(runtime_error(span, format!("undefined variable `{name}`"))),
             },
             Expression::RandomList(list_expression) => {
@@ -150,7 +169,7 @@ impl<H: Host> Interpreter<H> {
         environment: &mut Environment,
         span: Span,
     ) -> Result<Value, RuntimeError> {
-        if self.call_depth >= 256 {
+        if self.call_depth >= 16 {
             return Err(runtime_error(
                 span,
                 "function call depth limit exceeded".to_owned(),

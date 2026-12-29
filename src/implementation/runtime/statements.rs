@@ -7,6 +7,26 @@ impl<H: Host> Interpreter<H> {
         program: &Program,
         environment: &mut Environment,
     ) -> Result<Flow, RuntimeError> {
+        if self.stack_depth >= 48 {
+            return Err(runtime_error(
+                statements
+                    .first()
+                    .map_or(Span::default(), |statement| statement.span),
+                "execution depth limit exceeded".to_owned(),
+            ));
+        }
+        self.stack_depth += 1;
+        let result = self.execute_block_inner(statements, program, environment);
+        self.stack_depth -= 1;
+        result
+    }
+
+    fn execute_block_inner(
+        &mut self,
+        statements: &[Statement],
+        program: &Program,
+        environment: &mut Environment,
+    ) -> Result<Flow, RuntimeError> {
         for statement in statements {
             if let StatementKind::Define {
                 name,
@@ -119,7 +139,7 @@ impl<H: Host> Interpreter<H> {
             StatementKind::PrintExpressions(expressions) => {
                 let mut text = String::new();
                 for (index, expression) in expressions.iter().enumerate() {
-                    if index > 0 {
+                    if index > 0 && program.level >= Level::Thirteen {
                         text.push(' ');
                     }
                     let value = self.evaluate(expression, program, environment, span)?;
@@ -133,7 +153,11 @@ impl<H: Host> Interpreter<H> {
                 let answer = environment.last_answer.as_deref().ok_or_else(|| {
                     runtime_error(span, "echo is used before any ask command".to_owned())
                 })?;
-                let text = format!("{prefix} {answer}");
+                let text = if prefix.is_empty() {
+                    answer.to_owned()
+                } else {
+                    format!("{prefix} {answer}")
+                };
                 self.host
                     .output(&text)
                     .map_err(|message| runtime_error(span, message))?;

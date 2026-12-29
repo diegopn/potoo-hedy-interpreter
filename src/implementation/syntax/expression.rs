@@ -45,7 +45,12 @@ fn lex_expression(source: &str, span: Span) -> Result<Vec<ExprToken>, Diagnostic
                         .chars()
                         .next()
                         .expect("cursor is on a UTF-8 boundary");
-                    value.push(escaped);
+                    value.push(match escaped {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    });
                     cursor += escaped.len_utf8();
                 } else {
                     value.push(current);
@@ -136,15 +141,59 @@ fn lex_expression(source: &str, span: Span) -> Result<Vec<ExprToken>, Diagnostic
     Ok(tokens)
 }
 
+const MAX_EXPRESSION_DEPTH: usize = 48;
+
+fn expression_depth_exceeds(root: &Expression) -> bool {
+    let mut pending = vec![(root, 1)];
+    while let Some((expression, depth)) = pending.pop() {
+        if depth > MAX_EXPRESSION_DEPTH {
+            return true;
+        }
+        match expression {
+            Expression::List(items)
+            | Expression::Concatenate(items)
+            | Expression::Input(items)
+            | Expression::Call(_, items) => {
+                pending.extend(items.iter().map(|item| (item, depth + 1)));
+            }
+            Expression::RandomList(value) | Expression::Unary(_, value) => {
+                pending.push((value, depth + 1));
+            }
+            Expression::Index(left, right) | Expression::Binary(left, _, right) => {
+                pending.push((left, depth + 1));
+                pending.push((right, depth + 1));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 struct ExpressionParser<'a> {
     tokens: Vec<ExprToken>,
     cursor: usize,
+    nesting: usize,
     level: Level,
     vocabulary: &'a Vocabulary,
     span: Span,
 }
 
 impl ExpressionParser<'_> {
+    fn depth_error(&self) -> Diagnostic {
+        Diagnostic {
+            span: self.span,
+            message: "expression nesting limit exceeded".to_owned(),
+        }
+    }
+
+    fn checked_expression(&self, expression: Expression) -> Result<Expression, Diagnostic> {
+        if expression_depth_exceeds(&expression) {
+            Err(self.depth_error())
+        } else {
+            Ok(expression)
+        }
+    }
+
     fn parse(&mut self) -> Result<Expression, Diagnostic> {
         let expression = self.parse_binary(0)?;
         if self.cursor != self.tokens.len() {
@@ -157,6 +206,16 @@ impl ExpressionParser<'_> {
     }
 
     fn parse_binary(&mut self, minimum_precedence: u8) -> Result<Expression, Diagnostic> {
+        if self.nesting >= MAX_EXPRESSION_DEPTH {
+            return Err(self.depth_error());
+        }
+        self.nesting += 1;
+        let result = self.parse_binary_inner(minimum_precedence);
+        self.nesting -= 1;
+        result
+    }
+
+    fn parse_binary_inner(&mut self, minimum_precedence: u8) -> Result<Expression, Diagnostic> {
         let mut left = self.parse_unary()?;
         loop {
             let Some((operator, precedence, consumed)) = self.binary_operator() else {
@@ -167,9 +226,13 @@ impl ExpressionParser<'_> {
             }
             self.cursor += consumed;
             let right = self.parse_binary(precedence + 1)?;
-            left = Expression::Binary(Box::new(left), operator, Box::new(right));
+            left = self.checked_expression(Expression::Binary(
+                Box::new(left),
+                operator,
+                Box::new(right),
+            ))?;
         }
-        Ok(left)
+        self.checked_expression(left)
     }
 
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, usize)> {
@@ -227,16 +290,23 @@ impl ExpressionParser<'_> {
     }
 
     fn parse_unary(&mut self) -> Result<Expression, Diagnostic> {
-        if let Some(ExprToken::Operator(operator)) = self.tokens.get(self.cursor) {
-            if operator == "-" {
-                self.cursor += 1;
-                return Ok(Expression::Unary(
-                    UnaryOperator::Negate,
-                    Box::new(self.parse_unary()?),
-                ));
+        let mut negations = 0;
+        while matches!(self.tokens.get(self.cursor), Some(ExprToken::Operator(operator)) if operator == "-")
+        {
+            negations += 1;
+            if negations >= MAX_EXPRESSION_DEPTH {
+                return Err(self.depth_error());
             }
+            self.cursor += 1;
         }
-        self.parse_postfix()
+        let mut expression = self.parse_postfix()?;
+        for _ in 0..negations {
+            expression = self.checked_expression(Expression::Unary(
+                UnaryOperator::Negate,
+                Box::new(expression),
+            ))?;
+        }
+        Ok(expression)
     }
 
     fn parse_postfix(&mut self) -> Result<Expression, Diagnostic> {
@@ -247,7 +317,8 @@ impl ExpressionParser<'_> {
                 && matches!(self.tokens.get(self.cursor + 1), Some(ExprToken::Word(word)) if word == &self.vocabulary.random)
             {
                 self.cursor += 2;
-                expression = Expression::RandomList(Box::new(expression));
+                expression =
+                    self.checked_expression(Expression::RandomList(Box::new(expression)))?;
             } else if self.tokens.get(self.cursor) == Some(&ExprToken::LeftBracket) {
                 if self.level < Level::Fourteen {
                     return Err(Diagnostic {
@@ -271,9 +342,13 @@ impl ExpressionParser<'_> {
                 }
                 self.cursor += 1;
                 if matches!(&index, Expression::Name(name) if name == &self.vocabulary.random) {
-                    expression = Expression::RandomList(Box::new(expression));
+                    expression =
+                        self.checked_expression(Expression::RandomList(Box::new(expression)))?;
                 } else {
-                    expression = Expression::Index(Box::new(expression), Box::new(index));
+                    expression = self.checked_expression(Expression::Index(
+                        Box::new(expression),
+                        Box::new(index),
+                    ))?;
                 }
             } else {
                 break;
@@ -418,6 +493,7 @@ pub(super) fn parse_expression(
     ExpressionParser {
         tokens,
         cursor: 0,
+        nesting: 0,
         level,
         vocabulary,
         span,
