@@ -6,6 +6,7 @@ pub(super) fn parse_define_block(
     indent: usize,
     level: Level,
     vocabulary: &Vocabulary,
+    nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
     let line = lines[*cursor].clone();
@@ -53,12 +54,22 @@ pub(super) fn parse_define_block(
             span: line.span,
             message: "missing `)` in function definition".to_owned(),
         })?;
-        let parameters = split_top_level(&rest[open + 1..close], ',')
-            .into_iter()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        if !rest[close + 1..].trim().is_empty() {
+            return Err(Diagnostic {
+                span: line.span,
+                message: "unexpected text after function parameters".to_owned(),
+            });
+        }
+        let raw = &rest[open + 1..close];
+        let parameters = if raw.trim().is_empty() {
+            Vec::new()
+        } else {
+            split_top_level(raw, ',')
+                .into_iter()
+                .map(str::trim)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
         (name, parameters)
     } else if !python_syntax {
         let delimiter = format!(" {} ", vocabulary.with);
@@ -72,7 +83,7 @@ pub(super) fn parse_define_block(
         }
         (rest, Vec::new())
     } else {
-        if level >= Level::Fifteen && rest.contains(' ') {
+        if python_syntax {
             return Err(Diagnostic {
                 span: line.span,
                 message: "function parameters must be enclosed in parentheses".to_owned(),
@@ -81,6 +92,10 @@ pub(super) fn parse_define_block(
         (rest, Vec::new())
     };
     if !valid_identifier(name)
+        || parameters
+            .iter()
+            .enumerate()
+            .any(|(index, name)| parameters[..index].contains(name))
         || parameters
             .iter()
             .any(|parameter| !valid_identifier(parameter))
@@ -96,7 +111,7 @@ pub(super) fn parse_define_block(
         indent,
         level,
         vocabulary,
-        0,
+        nesting,
         diagnostics,
         line.span,
     )?;

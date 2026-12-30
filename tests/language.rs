@@ -109,3 +109,25 @@ fn legacy_random_list_printing_keeps_its_selection_behavior() {
 
     assert_eq!(output.borrow().as_slice(), ["three"]);
 }
+
+#[test]
+fn functions_cannot_read_a_callers_local_variables() {
+    let program = parse(
+        "def read():\n  return secret\ndef caller(secret):\n  return read()\nanswer = caller(42)",
+        Level::Sixteen,
+        &Vocabulary::english(),
+    )
+    .unwrap();
+    let error = Interpreter::new(TestHost::default())
+        .run(&program)
+        .err()
+        .expect("caller locals are not visible");
+    assert!(error.message.contains("undefined variable"));
+    let program = parse(
+        "secret = 5\ndef read():\n  return secret\ndef caller(secret):\n  return read()\nanswer = caller(42)",
+        Level::Sixteen,
+        &Vocabulary::english(),
+    ).unwrap();
+    let execution = Interpreter::new(TestHost::default()).run(&program).unwrap();
+    assert_eq!(execution.variables.get("answer"), Some(&Value::Number(5.0)));
+}

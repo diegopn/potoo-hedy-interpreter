@@ -189,3 +189,5 @@ No Figshare DOI is assigned for this project. Use the repository's [main branch]
 Suggested reference (ABNT NBR 6023:2018):
 
 > NASCIMENTO, Diego Pereira do. *Hedy Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-hedy-interpreter/tree/main. Acesso em: 3 dez. 2026.
+
+The parser limits expression depth to 48 and block nesting to 16. Execution also limits combined expression and block depth to 48 and function calls to 16. Function bodies can read their own parameters and global variables. Caller-local variables are not visible. Larger inputs receive a diagnostic. Very small native stacks may still require process isolation.

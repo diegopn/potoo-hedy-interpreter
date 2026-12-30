@@ -182,3 +182,39 @@ fn cli_flushes_output_before_reporting_runtime_errors() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"before error\n");
 }
+
+#[test]
+fn handles_quoted_operators_escapes_and_empty_arguments() {
+    assert_output(
+        &run_source("x is 'a=b'\nprint x", &["--level", "7"], None),
+        b"a=b\n",
+    );
+    assert_output(
+        &run_source("print('a\\nb')", &["--level", "16"], None),
+        b"a\nb\n",
+    );
+    assert_output(
+        &run_source("print('1' + '2')", &["--level", "16"], None),
+        b"12\n",
+    );
+    assert!(
+        !run_source("print('x',, 'y')", &["--level", "16"], None)
+            .status
+            .success()
+    );
+    for source in [
+        "def f(x)garbage:\n  return x",
+        "def f:",
+        "def f(x, x):\n  return x",
+    ] {
+        assert!(
+            !run_source(source, &["--level", "16"], None)
+                .status
+                .success()
+        );
+    }
+    assert_output(
+        &run_source("ask Q?\necho", &["--level", "1"], Some(b"Hedy\n")),
+        b"Q?Hedy\n",
+    );
+}

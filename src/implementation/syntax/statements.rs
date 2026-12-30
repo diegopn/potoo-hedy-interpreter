@@ -155,7 +155,29 @@ pub(super) fn split_assignment_operator<'a>(
     vocabulary: &Vocabulary,
 ) -> Option<(&'a str, &'a str)> {
     if level >= Level::Seven {
+        let mut quote = None;
+        let mut escaped = false;
         for (index, character) in line.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if character == '\\' && quote.is_some() {
+                escaped = true;
+                continue;
+            }
+            match quote {
+                Some(active) if is_quote_close(active, character) => {
+                    quote = None;
+                    continue;
+                }
+                Some(_) => continue,
+                None if is_quote_open(character) => {
+                    quote = Some(character);
+                    continue;
+                }
+                _ => {}
+            }
             if character == '='
                 && line.as_bytes().get(index.wrapping_sub(1)) != Some(&b'=')
                 && line.as_bytes().get(index + 1) != Some(&b'=')
@@ -168,7 +190,7 @@ pub(super) fn split_assignment_operator<'a>(
             }
         }
         let delimiter = format!(" {} ", vocabulary.is);
-        if let Some((left, right)) = line.split_once(&delimiter) {
+        if let Some((left, right)) = split_once_outside_quotes(line, &delimiter) {
             if !left.trim().is_empty() && !right.trim().is_empty() {
                 return Some((left.trim(), right.trim()));
             }
@@ -176,7 +198,7 @@ pub(super) fn split_assignment_operator<'a>(
         return None;
     }
     let delimiter = format!(" {} ", vocabulary.is);
-    let (left, right) = line.split_once(&delimiter)?;
+    let (left, right) = split_once_outside_quotes(line, &delimiter)?;
     Some((left.trim(), right.trim()))
 }
 
@@ -204,6 +226,15 @@ pub(super) fn parse_print_arguments(
     }
     let arguments = split_top_level(source, ',');
     if arguments.len() > 1 {
+        if arguments[..arguments.len() - 1]
+            .iter()
+            .any(|argument| argument.trim().is_empty())
+        {
+            return Err(Diagnostic {
+                span,
+                message: "missing print argument".to_owned(),
+            });
+        }
         return arguments
             .into_iter()
             .filter(|argument| !argument.trim().is_empty())
