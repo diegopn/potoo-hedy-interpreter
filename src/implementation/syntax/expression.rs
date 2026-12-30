@@ -225,6 +225,10 @@ impl ExpressionParser<'_> {
                 break;
             }
             self.cursor += consumed;
+            if matches!(self.tokens.get(self.cursor), Some(ExprToken::Operator(op)) if op == "+" || op == "-")
+            {
+                return Err(Diagnostic { span: self.span, message: "parenthesize a signed operand after a binary operator, for example 3 + (-2)".to_owned() });
+            }
             let right = self.parse_binary(precedence + 1)?;
             left = self.checked_expression(Expression::Binary(
                 Box::new(left),
