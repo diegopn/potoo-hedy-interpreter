@@ -93,6 +93,49 @@ fn random_list_expression_selects_without_changing_the_list() {
 }
 
 #[test]
+fn list_indices_preserve_values_and_evaluation_errors() {
+    let program = parse(
+        "items = [\"one\", \"two\"]\nindex = 1\nselected = items[index]\nfirst = items[0]\ndef choose():\n  return 0\nfrom_call = items[choose()]",
+        Level::Fifteen,
+        &Vocabulary::english(),
+    )
+    .expect("list indexing should parse");
+    let execution = Interpreter::new(TestHost::default())
+        .run(&program)
+        .expect("list indexing should run");
+    assert_eq!(
+        execution.variables.get("selected"),
+        Some(&Value::Text("two".into()))
+    );
+    assert_eq!(
+        execution.variables.get("first"),
+        Some(&Value::Text("one".into()))
+    );
+    assert_eq!(
+        execution.variables.get("from_call"),
+        Some(&Value::Text("one".into()))
+    );
+    assert_eq!(
+        execution.variables.get("items"),
+        Some(&Value::List(vec![
+            Value::Text("one".into()),
+            Value::Text("two".into())
+        ]))
+    );
+    let program = parse(
+        "value = 4\ndef fail():\n  return 1 / 0\nresult = value[fail()]",
+        Level::Fifteen,
+        &Vocabulary::english(),
+    )
+    .expect("index expression should parse");
+    let error = Interpreter::new(TestHost::default())
+        .run(&program)
+        .err()
+        .unwrap();
+    assert_eq!(error.message, "division by zero");
+}
+
+#[test]
 fn legacy_random_list_printing_keeps_its_selection_behavior() {
     let program = parse(
         "items is one, two, three\nprint items at random",
@@ -130,4 +173,54 @@ fn functions_cannot_read_a_callers_local_variables() {
     ).unwrap();
     let execution = Interpreter::new(TestHost::default()).run(&program).unwrap();
     assert_eq!(execution.variables.get("answer"), Some(&Value::Number(5.0)));
+}
+
+#[test]
+fn custom_return_word_does_not_match_identifier_prefixes() {
+    let mut vocabulary = Vocabulary::english();
+    vocabulary.return_word = "retour".to_owned();
+    let program = parse(
+        "def answer():\n  retour 42\nretourner = answer()",
+        Level::Fifteen,
+        &vocabulary,
+    )
+    .unwrap();
+    let execution = Interpreter::new(TestHost::default()).run(&program).unwrap();
+    assert_eq!(
+        execution.variables.get("retourner"),
+        Some(&Value::Number(42.0))
+    );
+}
+
+#[test]
+fn indentation_rejects_tabs_even_on_comment_lines() {
+    let errors = parse(
+        " \t# comment\nrepeat 1 times\n  print 'ok'\n",
+        Level::Nine,
+        &Vocabulary::english(),
+    )
+    .unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|error| { error.span.line == 1 && error.message.contains("tabs cannot be used") })
+    );
+}
+
+#[test]
+fn duplicate_parameters_are_rejected_after_a_large_parameter_list() {
+    let parameters = (0..2_000)
+        .map(|index| format!("v{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let vocabulary = Vocabulary::english();
+    let source = format!("def test({parameters}):\n  return 1");
+    assert!(parse(&source, Level::Fifteen, &vocabulary).is_ok());
+    let duplicate = format!("def test({parameters}, v0):\n  return 1");
+    let errors = parse(&duplicate, Level::Fifteen, &vocabulary).unwrap_err();
+    assert!(
+        errors[0]
+            .message
+            .contains("invalid function or parameter name")
+    );
 }

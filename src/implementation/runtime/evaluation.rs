@@ -37,11 +37,8 @@ impl<H: Host> Interpreter<H> {
             Expression::Concatenate(expressions) => {
                 let mut text = String::new();
                 for expression in expressions {
-                    text.push_str(
-                        &self
-                            .evaluate(expression, program, environment, span)?
-                            .to_string(),
-                    );
+                    let value = self.evaluate(expression, program, environment, span)?;
+                    write!(&mut text, "{value}").expect("writing to String cannot fail");
                 }
                 Ok(Value::Text(text))
             }
@@ -83,6 +80,24 @@ impl<H: Host> Interpreter<H> {
                 }
             }
             Expression::Index(list_expression, index_expression) => {
+                if let Expression::Name(name) = list_expression.as_ref()
+                    && matches!(
+                        index_expression.as_ref(),
+                        Expression::Literal(_) | Expression::Name(_)
+                    )
+                    && matches!(environment.get(name), Some(Value::List(_)))
+                {
+                    // Simple indices cannot change the list while they are evaluated.
+                    let index = integer_value(
+                        self.evaluate(index_expression, program, environment, span)?,
+                        "list index",
+                        span,
+                    )?;
+                    let Some(Value::List(items)) = environment.get(name) else {
+                        unreachable!();
+                    };
+                    return indexed_value(items, index, span);
+                }
                 let value = self.evaluate(list_expression, program, environment, span)?;
                 let index = integer_value(
                     self.evaluate(index_expression, program, environment, span)?,
@@ -92,18 +107,7 @@ impl<H: Host> Interpreter<H> {
                 let Value::List(items) = value else {
                     return Err(runtime_error(span, "indexing requires a list".to_owned()));
                 };
-                let resolved = if index < 0 {
-                    items.len() as i64 + index
-                } else {
-                    index
-                };
-                usize::try_from(resolved)
-                    .ok()
-                    .and_then(|index| items.get(index))
-                    .cloned()
-                    .ok_or_else(|| {
-                        runtime_error(span, format!("list index {index} is out of range"))
-                    })
+                indexed_value(&items, index, span)
             }
             Expression::Unary(operator, operand) => {
                 let value = self.evaluate(operand, program, environment, span)?;
@@ -143,11 +147,8 @@ impl<H: Host> Interpreter<H> {
             Expression::Input(arguments) => {
                 let mut prompt = String::new();
                 for argument in arguments {
-                    prompt.push_str(
-                        &self
-                            .evaluate(argument, program, environment, span)?
-                            .to_string(),
-                    );
+                    let value = self.evaluate(argument, program, environment, span)?;
+                    write!(&mut prompt, "{value}").expect("writing to String cannot fail");
                 }
                 let answer = self
                     .host
@@ -208,4 +209,17 @@ impl<H: Host> Interpreter<H> {
             Flow::Return(None) => Ok(Value::Text(String::new())),
         }
     }
+}
+
+fn indexed_value(items: &[Value], index: i64, span: Span) -> Result<Value, RuntimeError> {
+    let resolved = if index < 0 {
+        items.len() as i64 + index
+    } else {
+        index
+    };
+    usize::try_from(resolved)
+        .ok()
+        .and_then(|index| items.get(index))
+        .cloned()
+        .ok_or_else(|| runtime_error(span, format!("list index {index} is out of range")))
 }

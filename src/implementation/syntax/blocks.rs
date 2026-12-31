@@ -91,9 +91,8 @@ pub(super) fn parse_block(
                 diagnostics,
             )
         } else {
-            let source_line = line.clone();
             *cursor += 1;
-            parse_advanced_statement(&source_line, level, vocabulary)
+            parse_advanced_statement(line, level, vocabulary)
         };
 
         match statement {
@@ -113,7 +112,9 @@ pub(super) fn parse_advanced_statement(
     let span = line.span;
     let invalid = |message: String| Diagnostic { span, message };
 
-    if text == &vocabulary.return_word || text.starts_with(&format!("{} ", vocabulary.return_word))
+    if text
+        .strip_prefix(vocabulary.return_word.as_str())
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
     {
         if level < Level::Fifteen {
             return Err(invalid("return is introduced at Hedy level 15".to_owned()));

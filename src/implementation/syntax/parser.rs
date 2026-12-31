@@ -48,15 +48,11 @@ fn parse_advanced(
     let mut diagnostics = Vec::new();
     let mut lines = Vec::new();
     for (line_index, raw_line) in source.lines().enumerate() {
-        let leading = raw_line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .count();
-        let prefix = &raw_line[..raw_line
-            .char_indices()
-            .nth(leading)
-            .map_or(raw_line.len(), |(index, _)| index)];
-        if prefix.contains('\t') {
+        if raw_line
+            .bytes()
+            .take_while(|byte| matches!(byte, b' ' | b'\t'))
+            .any(|byte| byte == b'\t')
+        {
             diagnostics.push(Diagnostic {
                 span: Span {
                     line: line_index + 1,

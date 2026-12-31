@@ -27,7 +27,9 @@ impl<H: Host> Interpreter<H> {
                             format!("list `{name}` cannot be printed as text"),
                         ));
                     }
-                    Some(value) => result.push_str(&value.to_string()),
+                    Some(value) => {
+                        write!(&mut result, "{value}").expect("writing to String cannot fail")
+                    }
                     None => {
                         return Err(runtime_error(span, format!("undefined variable `{name}`")));
                     }
@@ -45,7 +47,8 @@ impl<H: Host> Interpreter<H> {
                             format!("cannot select a random item from empty list `{name}`"),
                         ));
                     }
-                    result.push_str(&self.choose_random_item(items, span)?.to_string());
+                    let value = self.choose_random_item(items, span)?;
+                    write!(&mut result, "{value}").expect("writing to String cannot fail");
                 }
             }
         }
@@ -83,7 +86,9 @@ impl<H: Host> Interpreter<H> {
                                         ),
                                     ));
                                 }
-                                result.push_str(&self.choose_random_item(items, span)?.to_string());
+                                let value = self.choose_random_item(items, span)?;
+                                write!(&mut result, "{value}")
+                                    .expect("writing to String cannot fail");
                                 cursor = random_end;
                                 continue;
                             }
@@ -109,7 +114,9 @@ impl<H: Host> Interpreter<H> {
                                 format!("list `{word}` cannot be printed as text"),
                             ));
                         }
-                        Some(value) => result.push_str(&value.to_string()),
+                        Some(value) => {
+                            write!(&mut result, "{value}").expect("writing to String cannot fail")
+                        }
                         None => result.push_str(word),
                     }
                 } else {
