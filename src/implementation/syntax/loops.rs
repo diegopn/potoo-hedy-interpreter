@@ -9,7 +9,7 @@ pub(super) fn parse_repeat_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
-    let line = lines[*cursor].clone();
+    let line = &lines[*cursor];
     *cursor += 1;
     if !(Level::Eight..Level::Thirteen).contains(&level) {
         return Err(Diagnostic {
@@ -81,7 +81,7 @@ pub(super) fn parse_for_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
-    let line = lines[*cursor].clone();
+    let line = &lines[*cursor];
     *cursor += 1;
     if level < Level::Eleven || level == Level::Thirteen {
         return Err(Diagnostic {
@@ -167,7 +167,7 @@ pub(super) fn parse_while_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
-    let line = lines[*cursor].clone();
+    let line = &lines[*cursor];
     *cursor += 1;
     if level < Level::Sixteen {
         return Err(Diagnostic {

@@ -9,7 +9,7 @@ pub(super) fn parse_define_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
-    let line = lines[*cursor].clone();
+    let line = &lines[*cursor];
     *cursor += 1;
     if level < Level::Twelve {
         return Err(Diagnostic {
@@ -91,14 +91,11 @@ pub(super) fn parse_define_block(
         }
         (rest, Vec::new())
     };
+    let mut names = std::collections::HashSet::new();
     if !valid_identifier(name)
         || parameters
             .iter()
-            .enumerate()
-            .any(|(index, name)| parameters[..index].contains(name))
-        || parameters
-            .iter()
-            .any(|parameter| !valid_identifier(parameter))
+            .any(|parameter| !valid_identifier(parameter) || !names.insert(parameter))
     {
         return Err(Diagnostic {
             span: line.span,

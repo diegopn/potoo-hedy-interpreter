@@ -9,7 +9,7 @@ pub(super) fn parse_if_block(
     nesting: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
-    let line = lines[*cursor].clone();
+    let line = &lines[*cursor];
     *cursor += 1;
     let mut remainder = line.text[vocabulary.if_word.len()..].trim();
     if level >= Level::Thirteen {
@@ -42,13 +42,9 @@ pub(super) fn parse_if_block(
                 diagnostics,
                 line.span,
             )?;
-            let otherwise = if let Some(clause) = lines
-                .get(*cursor)
-                .filter(|clause| {
-                    clause.indent == indent && begins_command(&clause.text, &vocabulary.else_word)
-                })
-                .cloned()
-            {
+            let otherwise = if let Some(clause) = lines.get(*cursor).filter(|clause| {
+                clause.indent == indent && begins_command(&clause.text, &vocabulary.else_word)
+            }) {
                 *cursor += 1;
                 let tail = clause.text[vocabulary.else_word.len()..].trim();
                 if !tail.is_empty() && tail != ":" {
@@ -120,7 +116,6 @@ pub(super) fn parse_if_block(
                 break;
             };
             if begins_command(&clause.text, &vocabulary.elif) && level >= Level::Six {
-                let clause = clause.clone();
                 *cursor += 1;
                 let clause_text = clause.text[vocabulary.elif.len()..].trim();
                 let condition = parse_condition(clause_text, level, vocabulary, clause.span)?;
@@ -137,7 +132,6 @@ pub(super) fn parse_if_block(
                 )?;
                 branches.push((condition, body));
             } else if begins_command(&clause.text, &vocabulary.else_word) {
-                let clause = clause.clone();
                 *cursor += 1;
                 let tail = clause.text[vocabulary.else_word.len()..].trim();
                 otherwise = if !tail.is_empty() {
@@ -219,7 +213,6 @@ pub(super) fn parse_if_block(
                     message: "elif is introduced at Hedy level 6".to_owned(),
                 });
             }
-            let clause = clause.clone();
             *cursor += 1;
             let mut condition_text = clause.text[vocabulary.elif.len()..].trim();
             if level >= Level::Thirteen && !condition_text.ends_with(':') {
@@ -244,7 +237,6 @@ pub(super) fn parse_if_block(
             )?;
             branches.push((condition, body));
         } else if begins_command(&clause.text, &vocabulary.else_word) {
-            let clause = clause.clone();
             *cursor += 1;
             let tail = clause.text[vocabulary.else_word.len()..].trim();
             if level >= Level::Thirteen && tail != ":" {
